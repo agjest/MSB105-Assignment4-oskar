@@ -1,0 +1,45 @@
+---
+title: "Assignment 4 – MSB105"
+subtitle: "Regional verdiskaping og ulikhet i Europa"
+author:
+  - "Oskar Holmemo Mardal"
+  - "Navn på gruppemedlem"
+  - "Navn på gruppemedlem"
+date: today
+lang: nb
+format:
+  html:
+    toc: true
+    number-sections: true
+  pdf:
+    toc: true
+    number-sections: true
+execute:
+  message: false
+  warning: false
+---
+
+```{r}
+#| label: setup
+#| message: false
+#| warning: false
+
+library(tidyverse)
+library(readxl)
+library(restatapi)
+library(DescTools)
+library(ggrepel)
+library(flextable)
+library(modelr)
+library(broom)
+library(sandwich)
+```
+
+
+
+
+
+
+
+
+## Oppgave 1
