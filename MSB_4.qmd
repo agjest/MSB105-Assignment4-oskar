@@ -10,7 +10,7 @@ lang: nb
 format:
   html:
     toc: true
-    number-sections: true
+    number-sections: false
   pdf:
     toc: true
     number-sections: false
@@ -90,6 +90,31 @@ dsd_gdp |>
 Vi henter BNP for perioden 2000–2024 i millioner kjøpekraftsstandarder (PPS). PPS tar hensyn til forskjeller i prisnivå mellom land. Verdiene multipliseres med én million for å få beløp i PPS.
 
 Vi beholder geografiske koder med fem tegn, som tilsvarer NUTS3-regioner. Samlekategorier med ZZ fjernes fordi de inneholder verdier som ikke er fordelt på ordinære regioner.
+
+Vi henter BNP for perioden 2000–2024 i millioner kjøpekraftsstandarder (PPS). PPS tar hensyn til forskjeller i prisnivå mellom land. Verdiene multipliseres med én million for å få beløp i PPS.
+
+Dataene ble lastet ned med følgende spørring og lagret lokalt. Nedlastingsblokken kjøres ikke ved rendering, siden vi bruker den lagrede filen for å sikre samme datagrunnlag hver gang.
+
+```{r}
+#| label: sporring-bnp
+#| eval: false
+
+gdp_raw <- restatapi::get_eurostat_data(
+  id = "nama_10r_3gdp",
+  filters = list(
+    nuts_level = "3",
+    unit = "MIO_PPS_EU27_2020"
+  ),
+  exact_match = FALSE,
+  date_filter = 2000:2024,
+  stringsAsFactors = FALSE
+)
+
+dir.create("data", showWarnings = FALSE)
+saveRDS(gdp_raw, "data/gdp_raw.rds")
+```
+
+Vi leser inn de lagrede dataene og beholder geografiske koder med fem tegn, som tilsvarer NUTS3-regioner. Samlekategorier med ZZ fjernes fordi de inneholder verdier som ikke er fordelt på ordinære regioner.
 
 ```{r}
 #| label: laste-ned-bnp
@@ -629,6 +654,390 @@ eu_data |>
   select(nc_name, nc) |>
   distinct() |>
   arrange(nc) |>
+  flextable() |>
+  autofit()
+```
+
+# Oppgave 5: Beregning av Gini på NUTS2-, NUTS1- og landsnivå
+
+Vi bruker Gini-koeffisienten til å undersøke forskjeller i BNP per innbygger mellom NUTS3-regioner. Befolkningen brukes som vekter, slik at regioner med mange innbyggere får større betydning.
+
+En lav Gini-koeffisient betyr små regionale forskjeller i BNP per innbygger, mens en høy verdi betyr større forskjeller. Dette måler regionale forskjeller i verdiskaping og er ikke et direkte mål på inntektsforskjeller mellom personer.
+
+## Oppgave 5.1: Gini-koeffisient for NUTS2
+
+For hvert år beregner vi Gini innenfor hver NUTS2-region med utgangspunkt i BNP per innbygger og befolkning i de underliggende NUTS3-regionene.
+
+Vi bruker na.rm = TRUE slik at manglende verdier utelates fra Gini-beregningen. Dersom regionen bare har én gyldig NUTS3-observasjon, kan koeffisienten ikke beregnes med denne funksjonen.
+
+## Oppgave 5.2: Beregne Gini og samlede verdier på NUTS2-nivå
+
+### i. Beregne Gini-koeffisienter
+
+### ii. Finne antall NUTS3-regioner
+
+### iii. Beregne befolkning, BNP og BNP per innbygger
+
+Vi gjennomfører beregningene samlet og lagrer resultatet som gini_n2. Antall NUTS3-regioner beregnes for hver NUTS2-region og hvert år.
+
+Ved summering beholder vi manglende verdier som NA. Dermed presenteres ikke en ufullstendig sum som om den var en fullstendig regional total.
+
+```{r}
+#| label: beregne-gini-n2
+
+gini_n2 <- eu_data |>
+  group_by(n2, time, n1, nc, nc_name) |>
+  summarise(
+    gini_n2 = DescTools::Gini(
+      gdp_pc_n3,
+      weights = pop_n3,
+      na.rm = TRUE
+    ),
+    pop_n2 = sum(pop_n3),
+    gdp_n2 = sum(gdp_n3),
+    gdp_pc_n2 = gdp_n2 / pop_n2,
+    num_reg_n2 = n(),
+    .groups = "drop"
+  )
+```
+
+## Oppgave 5.3: Beskrivende statistikk på NUTS2-nivå
+
+### i. Summary for variablene
+
+```{r}
+#| label: summary-gini-n2
+
+gini_n2 |>
+  select(
+    gini_n2,
+    num_reg_n2,
+    pop_n2,
+    gdp_n2,
+    gdp_pc_n2
+  ) |>
+  summary()
+```
+
+### ii. Minste og største Gini-koeffisient
+
+Minste Gini-koeffisient er `r round(min(gini_n2$gini_n2, na.rm = TRUE), 4)`, mens største er `r round(max(gini_n2$gini_n2, na.rm = TRUE), 4)`.
+
+### iii. Antall manglende Gini-koeffisienter
+
+Antall manglende Gini-koeffisienter er `r sum(is.na(gini_n2$gini_n2))`. Dette inkluderer både NA og NaN.
+
+### iv. Minste og største antall NUTS3-regioner
+
+Minste antall NUTS3-regioner i en NUTS2-region er `r min(gini_n2$num_reg_n2)`, mens største antall er `r max(gini_n2$num_reg_n2)`.
+
+## Oppgave 5.4: Regioner med svært lav Gini
+
+Vi undersøker observasjoner med Gini-koeffisient under 0,001 og ser på hvor mange NUTS3-regioner de består av.
+
+```{r}
+#| label: lav-gini-n2
+
+lav_gini_n2 <- gini_n2 |>
+  filter(gini_n2 < 0.001) |>
+  select(
+    nc_name,
+    n2,
+    time,
+    gini_n2,
+    num_reg_n2
+  ) |>
+  arrange(nc_name, n2, time)
+
+print(lav_gini_n2, n = 30)
+```
+
+Tabellen nedenfor oppsummerer hvilke NUTS2-regioner dette gjelder, antall år med svært lav Gini og antall underliggende NUTS3-regioner.
+
+```{r}
+#| label: oppsummering-lav-gini
+
+lav_gini_regioner <- lav_gini_n2 |>
+  group_by(nc_name, n2) |>
+  summarise(
+    antall_ar = n_distinct(time),
+    minste_antall_n3 = min(num_reg_n2),
+    storste_antall_n3 = max(num_reg_n2),
+    .groups = "drop"
+  )
+
+lav_gini_regioner |>
+  flextable() |>
+  autofit()
+```
+
+Vi finner `r nrow(lav_gini_n2)` observasjoner med Gini under 0,001, fordelt på `r n_distinct(lav_gini_n2$n2)` NUTS2-regioner.
+
+En Gini-koeffisient nær null betyr at de gyldige observasjonene i beregningen har svært likt BNP per innbygger. Vi vurderer også antall underregioner, fordi Gini beregnet fra få NUTS3-regioner gir et begrenset grunnlag for å beskrive regional ulikhet.
+
+## Oppgave 5.5: Beregne Gini på NUTS1-nivå
+
+Vi beregner Gini for hver NUTS1-region og hvert år. Beregningen tar fortsatt utgangspunkt i BNP per innbygger og befolkning på NUTS3-nivå.
+
+```{r}
+#| label: beregne-gini-n1
+
+gini_n1 <- eu_data |>
+  group_by(n1, time, nc, nc_name) |>
+  summarise(
+    gini_n1 = DescTools::Gini(
+      gdp_pc_n3,
+      weights = pop_n3,
+      na.rm = TRUE
+    ),
+    pop_n1 = sum(pop_n3),
+    gdp_n1 = sum(gdp_n3),
+    gdp_pc_n1 = gdp_n1 / pop_n1,
+    num_reg_n1 = n(),
+    .groups = "drop"
+  )
+
+gini_n1 |>
+  select(
+    gini_n1,
+    num_reg_n1,
+    gdp_n1,
+    pop_n1,
+    gdp_pc_n1
+  ) |>
+  summary()
+```
+
+## Oppgave 5.6: Beregne Gini på landsnivå
+
+### i. Beregne Gini og samlede verdier
+
+Vi beregner Gini mellom NUTS3-regionene innenfor hvert land og hvert år. Resultatet lagres som gini_nc.
+
+```{r}
+#| label: beregne-gini-land
+
+gini_nc <- eu_data |>
+  group_by(nc, nc_name, time) |>
+  summarise(
+    gini_nc = DescTools::Gini(
+      gdp_pc_n3,
+      weights = pop_n3,
+      na.rm = TRUE
+    ),
+    pop_nc = sum(pop_n3),
+    gdp_nc = sum(gdp_n3),
+    gdp_pc_nc = gdp_nc / pop_nc,
+    num_reg_nc = n(),
+    .groups = "drop"
+  )
+
+gini_nc |>
+  select(
+    gini_nc,
+    num_reg_nc,
+    gdp_nc,
+    pop_nc,
+    gdp_pc_nc
+  ) |>
+  summary()
+```
+
+### ii. Variasjon i Gini på landsnivå
+
+Gini-koeffisienten varierer fra `r round(min(gini_nc$gini_nc, na.rm = TRUE), 4)` til `r round(max(gini_nc$gini_nc, na.rm = TRUE), 4)` på tvers av land og år.
+
+### iii. Variasjon i antall NUTS3-regioner per land
+
+Antall NUTS3-regioner per land og år varierer fra `r min(gini_nc$num_reg_nc)` til `r max(gini_nc$num_reg_nc)`.
+
+Forskjeller i antall regioner og geografisk inndeling bør tas med i vurderingen når Gini-koeffisienter sammenlignes mellom land.
+
+# Oppgave 6: Nestete datastrukturer
+
+Vi organiserer dataene i list-kolonner. Da får hvert land én rad, med egne datasett for de ulike geografiske nivåene.
+
+## Oppgave 6.1: Neste NUTS3-data
+
+```{r}
+#| label: neste-nuts3
+
+gini_n3_nest <- eu_data |>
+  group_by(nc_name, nc) |>
+  nest(.key = "NUTS3_data") |>
+  ungroup()
+```
+
+## Oppgave 6.2: Neste NUTS2-data
+
+```{r}
+#| label: neste-nuts2
+
+gini_NUTS2_nest <- gini_n2 |>
+  group_by(nc_name, nc) |>
+  nest(.key = "NUTS2_data") |>
+  ungroup()
+```
+
+## Oppgave 6.3: Neste NUTS1-data
+
+```{r}
+#| label: neste-nuts1
+
+gini_NUTS1_nest <- gini_n1 |>
+  group_by(nc_name, nc) |>
+  nest(.key = "NUTS1_data") |>
+  ungroup()
+```
+
+## Oppgave 6.4: Neste data på landsnivå
+
+```{r}
+#| label: neste-land
+
+gini_NUTSc_nest <- gini_nc |>
+  group_by(nc_name, nc) |>
+  nest(.key = "NUTSc_data") |>
+  ungroup()
+```
+
+## Oppgave 6.5: Beregne Gini for hele utvalget
+
+Vi beregner én Gini-koeffisient per år for alle NUTS3-regionene i utvalget. Datasettet omfatter landene som er inkludert i analysen, og er derfor ikke et fullstendig mål for hele EU.
+
+```{r}
+#| label: beregne-gini-eu
+
+gini_NUTSeu_nest <- eu_data |>
+  group_by(time) |>
+  summarise(
+    gini_eu = DescTools::Gini(
+      gdp_pc_n3,
+      weights = pop_n3,
+      na.rm = TRUE
+    ),
+    num_reg_eu = n(),
+    .groups = "drop"
+  )
+```
+
+## Oppgave 6.6: Vise utviklingen i Gini
+
+```{r}
+#| label: plot-gini-eu
+#| fig-cap: "Utviklingen i regional Gini-koeffisient for landene i utvalget, 2000–2024."
+
+ggplot(
+  gini_NUTSeu_nest,
+  aes(x = time, y = gini_eu)
+) +
+  geom_line(
+    colour = "steelblue",
+    linewidth = 1
+  ) +
+  scale_x_continuous(
+    breaks = seq(2000, 2024, 4)
+  ) +
+  labs(
+    title = "Regionale forskjeller i BNP per innbygger",
+    x = "År",
+    y = "Gini-koeffisient"
+  ) +
+  theme_minimal()
+```
+
+## Oppgave 6.7: Vurdere utviklingen opp mot regionalpolitikken
+
+Vi sammenligner første og siste tilgjengelige Gini-koeffisient.
+
+```{r}
+#| label: sammenligne-gini-eu
+#| include: false
+
+gini_start_slutt <- gini_NUTSeu_nest |>
+  filter(!is.na(gini_eu)) |>
+  arrange(time)
+
+gini_start <- first(gini_start_slutt$gini_eu)
+gini_slutt <- last(gini_start_slutt$gini_eu)
+```
+
+Gini-koeffisienten endres fra `r round(gini_start, 3)` i starten av perioden til `r round(gini_slutt, 3)` ved slutten. Dette viser `r if (gini_slutt < gini_start) "en samlet utjevning" else if (gini_slutt > gini_start) "en samlet økning i forskjellene" else "uendrede forskjeller"` i BNP per innbygger mellom regionene i utvalget.
+
+Utjevning vil være i tråd med målet for EUs regionalpolitikk. Figuren alene kan likevel ikke vise at støtteordningene har forårsaket utviklingen. Andre økonomiske forhold og endringer i hvilke regioner som har tilgjengelige data, kan også påvirke resultatet.
+
+## Oppgave 6.8: Slå sammen de nestete datasettene
+
+Vi bruker NUTS3-datasettet som utgangspunkt og kobler på datasettene for NUTS2, NUTS1 og landsnivå.
+
+```{r}
+#| label: samle-nestete-data
+
+eu_data_nested <- gini_n3_nest |>
+  left_join(
+    gini_NUTS2_nest,
+    by = c("nc_name", "nc")
+  ) |>
+  left_join(
+    gini_NUTS1_nest,
+    by = c("nc_name", "nc")
+  ) |>
+  left_join(
+    gini_NUTSc_nest,
+    by = c("nc_name", "nc")
+  )
+```
+
+# Oppgave 7: Resultatet
+
+Det samlede datasettet har én rad per land og fire list-kolonner. Disse inneholder data på NUTS3-, NUTS2-, NUTS1- og landsnivå.
+
+```{r}
+#| label: vise-nestet-datasett
+
+print(eu_data_nested, n = 29)
+```
+
+Vi undersøker dataene på landsnivå for Tyskland.
+
+```{r}
+#| label: vise-tyskland-land
+
+eu_data_nested |>
+  filter(nc == "DE") |>
+  unnest(NUTSc_data) |>
+  select(
+    nc_name,
+    time,
+    gini_nc,
+    num_reg_nc,
+    pop_nc,
+    gdp_nc,
+    gdp_pc_nc
+  ) |>
+  head(10) |>
+  flextable() |>
+  autofit()
+```
+
+Vi undersøker også NUTS2-dataene for Frankrike.
+
+```{r}
+#| label: vise-frankrike-nuts2
+
+eu_data_nested |>
+  filter(nc == "FR") |>
+  unnest(NUTS2_data) |>
+  select(
+    nc_name,
+    n2,
+    time,
+    gini_n2,
+    num_reg_n2,
+    pop_n2,
+    gdp_pc_n2
+  ) |>
+  head(10) |>
   flextable() |>
   autofit()
 ```
