@@ -3,10 +3,11 @@ title: "Assignment 4 – MSB105"
 subtitle: "Regional verdiskaping og ulikhet i Europa"
 author:
   - "Oskar Holmemo Mardal"
-  - "Navn på gruppemedlem"
-  - "Navn på gruppemedlem"
+  - "Kenny Kristiansen"
+  - "Arn Fossmark"
 date: today
 lang: nb
+bibliography: Referanser_4.bib
 format:
   html:
     toc: true
@@ -68,7 +69,7 @@ gdp_tabs |>
   autofit()
 ```
 
-Vi velger tabellen nama_10r_3gdp. Vi undersøker tabellens Data Structure Definition (DSD) for å finne tilgjengelige enheter og geografiske koder.
+Vi velger tabellen nama_10r_3gdp [@eurostat2025]. Vi undersøker tabellens Data Structure Definition (DSD) for å finne tilgjengelige enheter og geografiske koder.
 
 ```{r}
 #| label: undersoke-bnp-tabell
@@ -87,7 +88,7 @@ dsd_gdp |>
   autofit()
 ```
 
-Vi henter BNP for perioden 2000–2024 i millioner kjøpekraftsstandarder (PPS). PPS tar hensyn til forskjeller i prisnivå mellom land. Verdiene multipliseres med én million for å få beløp i PPS.
+Vi henter BNP for perioden 2000–2024 i millioner kjøpekraftsstandarder (PPS). PPS tar hensyn til forskjeller i prisnivå mellom land. Verdiene multipliseres med én million for å få beløp i PPS [@eurostat2025].
 
 Vi beholder geografiske koder med fem tegn, som tilsvarer NUTS3-regioner. Samlekategorier med ZZ fjernes fordi de inneholder verdier som ikke er fordelt på ordinære regioner.
 
@@ -297,7 +298,7 @@ pop_tabs |>
 
 ### i. Finne tabellkoden
 
-Vi bruker tabellen nama_10r_3popgdp, som inneholder gjennomsnittlig årlig befolkning brukt ved beregning av regionalt BNP.
+Vi bruker tabellen nama_10r_3popgdp, som inneholder gjennomsnittlig årlig befolkning brukt ved beregning av regionalt BNP [@eurostat2025a].
 
 ```{r}
 #| label: valgt-befolkningstabell
@@ -351,7 +352,7 @@ pop_raw <- restatapi::get_eurostat_data(
 saveRDS(pop_raw, "data/pop_raw.rds")
 ```
 
-Befolkningen er oppgitt i tusen personer. Vi multipliserer derfor verdiene med tusen for å få antall personer.
+Befolkningen er oppgitt i tusen personer. Vi multipliserer derfor verdiene med tusen for å få antall personer [@eurostat2025a].
 
 ```{r}
 #| label: lese-befolkning
@@ -527,7 +528,7 @@ manglende_data |>
 
 ## Oppgave 4.4: Lage regionkoder
 
-Vi endrer navnet geo til n3 og lager regionkoder for de øvrige nivåene. De fire første tegnene identifiserer NUTS2-regionen, de tre første NUTS1-regionen og de to første landet.
+Vi endrer navnet geo til n3 og lager regionkoder for de øvrige nivåene. De fire første tegnene identifiserer NUTS2-regionen, de tre første NUTS1-regionen og de to første landet [@zotero-item-24].
 
 ```{r}
 #| label: lage-regionkoder
@@ -662,7 +663,7 @@ eu_data |>
 
 Vi bruker Gini-koeffisienten til å undersøke forskjeller i BNP per innbygger mellom NUTS3-regioner. Befolkningen brukes som vekter, slik at regioner med mange innbyggere får større betydning.
 
-En lav Gini-koeffisient betyr små regionale forskjeller i BNP per innbygger, mens en høy verdi betyr større forskjeller. Dette måler regionale forskjeller i verdiskaping og er ikke et direkte mål på inntektsforskjeller mellom personer.
+En lav Gini-koeffisient betyr små regionale forskjeller i BNP per innbygger, mens en høy verdi betyr større forskjeller [@zotero-item-28]. Dette måler regionale forskjeller i verdiskaping og er ikke et direkte mål på inntektsforskjeller mellom personer.
 
 ## Oppgave 5.1: Gini-koeffisient for NUTS2
 
@@ -773,7 +774,7 @@ lav_gini_regioner |>
 
 Vi finner `r nrow(lav_gini_n2)` observasjoner med Gini under 0,001, fordelt på `r n_distinct(lav_gini_n2$n2)` NUTS2-regioner.
 
-En Gini-koeffisient nær null betyr at de gyldige observasjonene i beregningen har svært likt BNP per innbygger. Vi vurderer også antall underregioner, fordi Gini beregnet fra få NUTS3-regioner gir et begrenset grunnlag for å beskrive regional ulikhet.
+En Gini-koeffisient nær null betyr at de gyldige observasjonene i beregningen har svært likt BNP per innbygger [@zotero-item-28]. Vi vurderer også antall underregioner, fordi Gini beregnet fra få NUTS3-regioner gir et begrenset grunnlag for å beskrive regional ulikhet.
 
 ## Oppgave 5.5: Beregne Gini på NUTS1-nivå
 
@@ -964,7 +965,7 @@ gini_slutt <- last(gini_start_slutt$gini_eu)
 
 Gini-koeffisienten endres fra `r round(gini_start, 3)` i starten av perioden til `r round(gini_slutt, 3)` ved slutten. Dette viser `r if (gini_slutt < gini_start) "en samlet utjevning" else if (gini_slutt > gini_start) "en samlet økning i forskjellene" else "uendrede forskjeller"` i BNP per innbygger mellom regionene i utvalget.
 
-Utjevning vil være i tråd med målet for EUs regionalpolitikk. Figuren alene kan likevel ikke vise at støtteordningene har forårsaket utviklingen. Andre økonomiske forhold og endringer i hvilke regioner som har tilgjengelige data, kan også påvirke resultatet.
+Utjevning vil være i tråd med målet for EUs regionalpolitikk [@zotero-item-27]. Figuren alene kan likevel ikke vise at støtteordningene har forårsaket utviklingen. Andre økonomiske forhold og endringer i hvilke regioner som har tilgjengelige data, kan også påvirke resultatet.
 
 ## Oppgave 6.8: Slå sammen de nestete datasettene
 
@@ -1041,3 +1042,8 @@ eu_data_nested |>
   flextable() |>
   autofit()
 ```
+
+# Referanser
+
+::: {#refs}
+:::
