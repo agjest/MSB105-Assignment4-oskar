@@ -13,11 +13,15 @@ format:
     number-sections: true
   pdf:
     toc: true
-    number-sections: true
+    number-sections: false
 execute:
   message: false
   warning: false
 ---
+
+# Oppgave 1: restatapi
+
+Vi bruker restatapi til å hente data fra Eurostat direkte inn i R. Først laster vi inn pakkene som brukes i besvarelsen.
 
 ```{r}
 #| label: setup
@@ -35,11 +39,596 @@ library(broom)
 library(sandwich)
 ```
 
+# Oppgave 2: Toc. eurostat
 
+Vi henter tabelloversikten fra Eurostat og lagrer den som toc_txt. Oversikten brukes til å finne tabellkodene vi trenger.
 
+```{r}
+#| label: tabelloversikt
 
+toc_txt <- get_eurostat_toc(mode = "txt")
+```
 
+# Oppgave 3: GDP NUTS 3
 
+Vi søker etter tabeller som inneholder både GDP og NUTS 3. Søket tar hensyn til store og små bokstaver og eventuelle mellomrom før tallet 3.
 
+```{r}
+#| label: finne-bnp-tabell
 
-## Oppgave 1
+gdp_tabs <- toc_txt |>
+  filter(
+    str_detect(title, regex("gdp", ignore_case = TRUE)),
+    str_detect(title, regex("nuts\\s*3", ignore_case = TRUE))
+  ) |>
+  select(title, code)
+
+gdp_tabs |>
+  flextable() |>
+  autofit()
+```
+
+Vi velger tabellen nama_10r_3gdp. Vi undersøker tabellens Data Structure Definition (DSD) for å finne tilgjengelige enheter og geografiske koder.
+
+```{r}
+#| label: undersoke-bnp-tabell
+
+dsd_gdp <- get_eurostat_dsd("nama_10r_3gdp")
+
+dsd_gdp |>
+  filter(concept %in% c("freq", "unit")) |>
+  flextable() |>
+  autofit()
+
+dsd_gdp |>
+  filter(concept == "geo") |>
+  head(10) |>
+  flextable() |>
+  autofit()
+```
+
+Vi henter BNP for perioden 2000–2024 i millioner kjøpekraftsstandarder (PPS). PPS tar hensyn til forskjeller i prisnivå mellom land. Verdiene multipliseres med én million for å få beløp i PPS.
+
+Vi beholder geografiske koder med fem tegn, som tilsvarer NUTS3-regioner. Samlekategorier med ZZ fjernes fordi de inneholder verdier som ikke er fordelt på ordinære regioner.
+
+```{r}
+#| label: laste-ned-bnp
+#| cache: false
+
+gdp_raw <- readRDS("data/gdp_raw.rds")
+
+gdp <- tibble::as_tibble(gdp_raw) |>
+  dplyr::mutate(
+    time = as.integer(.data$time),
+    gdp_n3 = 1000000 * .data$values
+  ) |>
+  dplyr::select(geo, time, gdp_n3) |>
+  dplyr::filter(
+    stringr::str_length(.data$geo) == 5,
+    !stringr::str_detect(.data$geo, "ZZ")
+  ) |>
+  dplyr::arrange(geo, time)
+
+dim(gdp)
+head(gdp)
+```
+
+Vi gjør manglende år eksplisitte med tidyr::complete(). For hver region starter årsrekken ved første registrerte år og går til 2024.
+
+```{r}
+#| label: manglende-bnp-ar
+
+gdp <- gdp |>
+  group_by(geo) |>
+  tidyr::complete(
+    time = seq.int(min(time), 2024L)
+  ) |>
+  ungroup() |>
+  arrange(geo, time)
+```
+
+Vi bruker zoo::na.approx() til å interpolere manglende BNP for irske regioner i 2015–2017. Lineær interpolering anslår verdiene langs en rett linje mellom observerte verdier før og etter de manglende årene. Observerte verdier beholdes.
+
+```{r}
+#| label: interpolere-irland
+
+gdp <- gdp |>
+  group_by(geo) |>
+  arrange(time, .by_group = TRUE) |>
+  mutate(
+    gdp_n3 = if (str_starts(first(geo), "IE")) {
+      interpolert <- zoo::na.approx(
+        gdp_n3,
+        x = time,
+        na.rm = FALSE
+      )
+
+      if_else(
+        time %in% 2015:2017 & is.na(gdp_n3),
+        interpolert,
+        gdp_n3
+      )
+    } else {
+      gdp_n3
+    }
+  ) |>
+  ungroup()
+```
+
+Vi finner land som har minst én region med manglende BNP i 2024.
+
+```{r}
+#| label: land-mangler-bnp-2024
+
+land_mangler_gdp_2024 <- gdp |>
+  filter(
+    time == 2024,
+    is.na(gdp_n3)
+  ) |>
+  mutate(
+    landkode = str_sub(geo, 1, 2)
+  ) |>
+  count(
+    landkode,
+    name = "Antall regioner"
+  )
+
+land_mangler_gdp_2024 |>
+  flextable() |>
+  autofit()
+
+nrow(land_mangler_gdp_2024)
+```
+
+For manglende BNP i 2024 viderefører vi den absolutte endringen fra 2022 til 2023:
+
+\[
+\widehat{BNP}_{2024}
+=
+BNP_{2023} + (BNP_{2023} - BNP_{2022})
+\]
+
+Dette er lineær ekstrapolering. Metoden forutsetter at endringen fra 2022 til 2023 fortsetter ett år til. Anslagene er derfor usikre og tar ikke hensyn til eventuelle trendbrudd. Vi erstatter bare manglende verdier for 2024.
+
+```{r}
+#| label: ekstrapolere-bnp-2024
+
+gdp <- gdp |>
+  group_by(geo) |>
+  mutate(
+    gdp_n3 = if_else(
+      time == 2024 & is.na(gdp_n3),
+      2 * gdp_n3[match(2023, time)] -
+        gdp_n3[match(2022, time)],
+      gdp_n3
+    )
+  ) |>
+  ungroup()
+```
+
+Vi kontrollerer om noen regioner fortsatt mangler BNP i 2024. Dersom en region mangler verdier for 2022 eller 2023, kan vi ikke beregne anslaget med denne metoden.
+
+```{r}
+#| label: kontroll-bnp-2024
+
+gdp |>
+  filter(
+    time == 2024,
+    is.na(gdp_n3)
+  )
+```
+
+Til slutt sammenligner vi antall årsrader per region innenfor hvert land. En differanse på null betyr at regionene i landet har like mange årsrader. Vi viser også antall manglende BNP-verdier.
+
+```{r}
+#| label: kontroll-bnp-regioner
+
+gdp_kontroll <- gdp |>
+  mutate(
+    n0 = str_sub(geo, 1, 2)
+  ) |>
+  group_by(n0, geo) |>
+  summarise(
+    antall_ar = n(),
+    manglende_bnp = sum(is.na(gdp_n3)),
+    .groups = "drop"
+  ) |>
+  group_by(n0) |>
+  summarise(
+    min = min(antall_ar),
+    maks = max(antall_ar),
+    diff = maks - min,
+    manglende_bnp = sum(manglende_bnp),
+    .groups = "drop"
+  )
+
+gdp_kontroll |>
+  flextable() |>
+  autofit()
+```
+
+# Oppgave 4: Befolkningsdata
+
+## Oppgave 4.1: Finne befolkningstabellen
+
+Vi søker etter tabeller som inneholder både population og NUTS 3. Søket tar hensyn til store og små bokstaver og eventuelle mellomrom før tallet 3.
+
+```{r}
+#| label: finne-befolkningstabell
+
+pop_tabs <- toc_txt |>
+  filter(
+    str_detect(title, regex("population", ignore_case = TRUE)),
+    str_detect(title, regex("nuts\\s*3", ignore_case = TRUE))
+  ) |>
+  select(title, code)
+
+pop_tabs |>
+  flextable() |>
+  autofit()
+```
+
+## Oppgave 4.2: Hente og klargjøre befolkningsdata
+
+### i. Finne tabellkoden
+
+Vi bruker tabellen nama_10r_3popgdp, som inneholder gjennomsnittlig årlig befolkning brukt ved beregning av regionalt BNP.
+
+```{r}
+#| label: valgt-befolkningstabell
+
+pop_tabs |>
+  filter(code == "nama_10r_3popgdp") |>
+  flextable() |>
+  autofit()
+```
+
+### ii. Hente Data Structure Definition (DSD)
+
+Vi undersøker tabellens DSD for å finne tilgjengelige enheter og koder.
+
+```{r}
+#| label: dsd-befolkning
+
+dsd_pop <- get_eurostat_dsd("nama_10r_3popgdp")
+
+dsd_pop |>
+  filter(concept %in% c("freq", "unit")) |>
+  flextable() |>
+  autofit()
+```
+
+### iii. Laste ned befolkningsdata
+
+a. Datasettet lagres som pop.
+
+b. Vi bruker tabellen for samlet befolkning, uten oppdeling etter kjønn og alder.
+
+c. Vi henter årene 2000–2024.
+
+Dataene ble lastet ned med følgende spørring og lagret lokalt, slik at samme datagrunnlag brukes ved hver rendering.
+
+```{r}
+#| label: sporring-befolkning
+#| eval: false
+
+pop_raw <- restatapi::get_eurostat_data(
+  id = "nama_10r_3popgdp",
+  filters = list(
+    nuts_level = "3",
+    unit = "THS"
+  ),
+  exact_match = FALSE,
+  date_filter = 2000:2024,
+  stringsAsFactors = FALSE
+)
+
+saveRDS(pop_raw, "data/pop_raw.rds")
+```
+
+Befolkningen er oppgitt i tusen personer. Vi multipliserer derfor verdiene med tusen for å få antall personer.
+
+```{r}
+#| label: lese-befolkning
+
+pop <- readRDS("data/pop_raw.rds") |>
+  tibble::as_tibble() |>
+  mutate(
+    time = as.integer(.data$time),
+    pop_n3 = 1000 * .data$values
+  ) |>
+  select(geo, time, pop_n3)
+```
+
+### iv. Beholde bare NUTS3-regioner
+
+Vi beholder geografiske koder med fem tegn, som tilsvarer NUTS3-regioner.
+
+```{r}
+#| label: filtrere-befolkning
+
+pop <- pop |>
+  filter(str_length(geo) == 5)
+```
+
+### v. Hente alle land og konvertere til tibble
+
+Spørringen har ingen avgrensning på geo og henter derfor alle tilgjengelige land. Datasettet er konvertert til tibble ved innlesingen.
+
+```{r}
+#| label: kontroll-befolkning
+
+dim(pop)
+head(pop)
+```
+
+Vi gjør manglende år eksplisitte for hver region og undersøker hvilke land som mangler befolkningsdata i 2024.
+
+```{r}
+#| label: manglende-befolkning-2024
+
+pop <- pop |>
+  group_by(geo) |>
+  tidyr::complete(
+    time = seq.int(min(time), 2024L)
+  ) |>
+  ungroup() |>
+  arrange(geo, time)
+
+pop |>
+  filter(
+    time == 2024,
+    is.na(pop_n3),
+    !str_detect(geo, "ZZ")
+  ) |>
+  mutate(landkode = str_sub(geo, 1, 2)) |>
+  count(landkode, name = "Antall regioner") |>
+  flextable() |>
+  autofit()
+```
+
+Vi bruker lineær ekstrapolering for manglende befolkningstall i 2024. Den absolutte endringen fra 2022 til 2023 videreføres ett år:
+
+\[
+\widehat{Befolkning}_{2024}
+=
+Befolkning_{2023}
++
+(Befolkning_{2023} - Befolkning_{2022})
+\]
+
+Metoden forutsetter at den siste observerte årlige endringen fortsetter. Den tar ikke hensyn til eventuelle endringer i fødsler, dødsfall eller flytting. Vi erstatter bare manglende verdier for 2024.
+
+```{r}
+#| label: ekstrapolere-befolkning
+
+pop <- pop |>
+  group_by(geo) |>
+  mutate(
+    pop_n3 = if_else(
+      time == 2024 & is.na(pop_n3),
+      2 * pop_n3[match(2023, time)] -
+        pop_n3[match(2022, time)],
+      pop_n3
+    )
+  ) |>
+  ungroup()
+```
+
+Vi kontrollerer om ordinære NUTS3-regioner fortsatt mangler befolkningstall for 2024.
+
+```{r}
+#| label: kontroll-befolkning-2024
+
+pop |>
+  filter(
+    time == 2024,
+    is.na(pop_n3),
+    !str_detect(geo, "ZZ")
+  )
+```
+
+## Oppgave 4.3: Koble sammen BNP og befolkning
+
+### i. Slå sammen tabellene
+
+Vi kobler BNP og befolkning etter regionkode og år. BNP-tabellen står til venstre i en left_join(), slik at alle radene fra gdp beholdes.
+
+```{r}
+#| label: koble-bnp-befolkning
+
+gdp_pop <- gdp |>
+  left_join(
+    pop,
+    by = c("geo", "time")
+  )
+```
+
+### ii. Avgrense datasettet
+
+Vi fjerner samlekategorier med ZZ og landene og regionen som oppgaveteksten ber oss utelate. Vi beholder perioden 2000–2024 og lagrer resultatet som eu_data.
+
+```{r}
+#| label: avgrense-eu-data
+
+eu_data <- gdp_pop |>
+  filter(
+    str_sub(geo, 3, 4) != "ZZ",
+    !str_sub(geo, 1, 2) %in% c("CH", "NO", "NL", "PT", "ME"),
+    geo != "FRY50",
+    time >= 2000,
+    time <= 2024
+  )
+```
+
+### iii. Beregne BNP per innbygger
+
+BNP per innbygger beregnes ved å dele BNP i PPS på antall personer.
+
+```{r}
+#| label: bnp-per-innbygger
+
+eu_data <- eu_data |>
+  mutate(
+    gdp_pc_n3 = gdp_n3 / pop_n3
+  )
+
+dim(eu_data)
+head(eu_data)
+```
+
+### iv. Undersøke manglende data
+
+Vi finner observasjoner som mangler BNP, befolkning eller BNP per innbygger. Deretter viser vi antall slike observasjoner per land.
+
+```{r}
+#| label: kontroll-manglende-eu-data
+
+manglende_data <- eu_data |>
+  filter(
+    is.na(gdp_n3) |
+      is.na(pop_n3) |
+      is.na(gdp_pc_n3)
+  )
+
+dim(manglende_data)
+
+manglende_data |>
+  mutate(landkode = str_sub(geo, 1, 2)) |>
+  count(landkode, name = "Antall observasjoner") |>
+  flextable() |>
+  autofit()
+```
+
+## Oppgave 4.4: Lage regionkoder
+
+Vi endrer navnet geo til n3 og lager regionkoder for de øvrige nivåene. De fire første tegnene identifiserer NUTS2-regionen, de tre første NUTS1-regionen og de to første landet.
+
+```{r}
+#| label: lage-regionkoder
+
+eu_data <- eu_data |>
+  rename(n3 = geo) |>
+  mutate(
+    n2 = str_sub(n3, 1, 4),
+    n1 = str_sub(n3, 1, 3),
+    nc = str_sub(n3, 1, 2)
+  )
+
+eu_data |>
+  select(n3, n2, n1, nc) |>
+  distinct() |>
+  head(10) |>
+  flextable() |>
+  autofit()
+```
+
+## Oppgave 4.5: Undersøke regioner med null innbyggere
+
+Vi undersøker om noen observasjoner har befolkning lik null.
+
+```{r}
+#| label: finne-null-befolkning
+
+eu_data |>
+  filter(pop_n3 == 0)
+
+sum(eu_data$pop_n3 == 0, na.rm = TRUE)
+```
+
+Befolkning lik null erstattes med NA. Deretter beregner vi BNP per innbygger på nytt, slik at disse observasjonene får NA fremfor en verdi som skyldes divisjon med null.
+
+```{r}
+#| label: rette-null-befolkning
+
+eu_data <- eu_data |>
+  mutate(
+    pop_n3 = na_if(pop_n3, 0),
+    gdp_pc_n3 = gdp_n3 / pop_n3
+  )
+```
+
+## Oppgave 4.6: Antall NUTS3-regioner per land
+
+Vi teller antall unike NUTS3-regioner i hvert land. Hver region telles bare én gang, selv om den har observasjoner for flere år.
+
+```{r}
+#| label: antall-regioner-per-land
+
+antall_regioner <- eu_data |>
+  group_by(nc) |>
+  summarise(
+    Antall = n_distinct(n3),
+    .groups = "drop"
+  ) |>
+  arrange(nc)
+
+antall_regioner |>
+  flextable() |>
+  autofit()
+```
+
+## Oppgave 4.7: Beskrivende statistikk for BNP per innbygger
+
+Vi undersøker fordelingen av BNP per innbygger og antall manglende verdier.
+
+```{r}
+#| label: summary-bnp-per-innbygger
+
+summary(eu_data$gdp_pc_n3)
+```
+
+Laveste BNP per innbygger er `r round(min(eu_data$gdp_pc_n3, na.rm = TRUE), 0)` PPS, mens høyeste verdi er `r round(max(eu_data$gdp_pc_n3, na.rm = TRUE), 0)` PPS. Antall manglende verdier er `r sum(is.na(eu_data$gdp_pc_n3))`.
+
+Tallene gjelder observasjoner fra hele perioden og viser derfor variasjon både mellom regioner og over tid.
+
+## Oppgave 4.8: Legge til landnavn
+
+Vi bruker case_when() til å knytte landnavn til landkodene og lagrer navnene i variabelen nc_name.
+
+```{r}
+#| label: legge-til-landnavn
+
+eu_data <- eu_data |>
+  mutate(
+    nc_name = case_when(
+      nc == "AL" ~ "Albania",
+      nc == "AT" ~ "Østerrike",
+      nc == "BE" ~ "Belgia",
+      nc == "BG" ~ "Bulgaria",
+      nc == "CY" ~ "Kypros",
+      nc == "CZ" ~ "Tsjekkia",
+      nc == "DE" ~ "Tyskland",
+      nc == "DK" ~ "Danmark",
+      nc == "EE" ~ "Estland",
+      nc == "EL" ~ "Hellas",
+      nc == "ES" ~ "Spania",
+      nc == "FI" ~ "Finland",
+      nc == "FR" ~ "Frankrike",
+      nc == "HR" ~ "Kroatia",
+      nc == "HU" ~ "Ungarn",
+      nc == "IE" ~ "Irland",
+      nc == "IT" ~ "Italia",
+      nc == "LT" ~ "Litauen",
+      nc == "LU" ~ "Luxembourg",
+      nc == "LV" ~ "Latvia",
+      nc == "MK" ~ "Nord-Makedonia",
+      nc == "MT" ~ "Malta",
+      nc == "PL" ~ "Polen",
+      nc == "RO" ~ "Romania",
+      nc == "RS" ~ "Serbia",
+      nc == "SE" ~ "Sverige",
+      nc == "SI" ~ "Slovenia",
+      nc == "SK" ~ "Slovakia",
+      nc == "TR" ~ "Tyrkia",
+      TRUE ~ NA_character_
+    )
+  )
+
+eu_data |>
+  select(nc_name, nc) |>
+  distinct() |>
+  arrange(nc) |>
+  flextable() |>
+  autofit()
+```
