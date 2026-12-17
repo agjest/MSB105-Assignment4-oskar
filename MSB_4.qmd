@@ -1043,7 +1043,443 @@ eu_data_nested |>
   autofit()
 ```
 
+# Oppgave 8: Plots som viser utviklingen
+
+## Oppgave 8.1: Utviklingen i Gini-koeffisienten på landnivå
+
+Vi visualiserer utviklingen i Gini-koeffisienten for de 29 landene i utvalget i perioden mellom 2000-2024. 
+
+```{r}
+#| label: plot-gini-land
+#| fig-width: 10
+#| fig-height: 7
+#| fig-cap: "Utviklingen i regional ulikhet på landsnivå i perioden 2000–2024."
+
+ggplot(
+  gini_nc,
+  aes(x = time, y = gini_nc,
+      colour = nc_name, group = nc_name)
+) +
+  geom_line() +
+  labs(
+    x = "År",
+    y = "Gini-koeffisient",
+    colour = "Land"
+  ) +
+  guides(colour = guide_legend(ncol = 2))
+```
+## Oppgave 8.2: Gini-koeffisient i 2024
+
+Tabellen viser landenes Gini-koeffisient i 2024,
+sortert fra høyest til lavest regional ulikhet.
+
+```{r}
+#| label: tbl-gini-2024
+#| tbl-cap: "Gini-koeffisient på landsnivå i 2024."
+
+gini_nc |>
+  filter(time == 2024) |>
+  select(nc_name, gini_nc) |>
+  arrange(desc(gini_nc)) |>
+  flextable() |>
+  colformat_double(j = "gini_nc", digits = 3, na_str = "") |>
+  autofit()
+```
+
+## Oppgave 8.3: Land med økt og redusert regional ulikhet
+
+### i. Inndeling av land i to grupper
+
+Vi sammenligner Gini-koeffisienten i 2024 med første
+tilgjengelige Gini-koeffisient for hvert land.
+
+```{r}
+#| label: gruppere-gini-utvikling
+
+gini_endring <- gini_nc |>
+  filter(!is.na(gini_nc)) |>
+  group_by(nc_name, nc) |>
+  arrange(time, .by_group = TRUE) |>
+  filter(any(time == 2024)) |>
+  summarise(
+    start_ar = first(time),
+    gini_start = first(gini_nc),
+    gini_2024 = gini_nc[time == 2024],
+    endring = gini_2024 - gini_start,
+    .groups = "drop"
+  ) |>
+  mutate(
+    gruppe = case_when(
+      endring < 0 ~ "Redusert ulikhet",
+      endring > 0 ~ "Økt ulikhet",
+      TRUE ~ "Uendret ulikhet"
+    )
+  )
+
+gini_endring |>
+  count(gruppe)
+```
+
+### ii. Visualisering av utviklingen i de to gruppene
+
+```{r}
+#| label: plot-redusert-gini
+#| fig-cap: "Land med redusert regional ulikhet."
+
+gini_nc |>
+  inner_join(
+    select(gini_endring, nc, gruppe),
+    by = "nc"
+  ) |>
+  filter(gruppe == "Redusert ulikhet") |>
+  ggplot(aes(x = time, y = gini_nc,
+             colour = nc_name, group = nc_name)) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    x = "År",
+    y = "Gini-koeffisient",
+    colour = "Land"
+  )
+```
+
+```{r}
+#| label: plot-okt-gini
+#| fig-cap: "Land med økt regional ulikhet."
+
+gini_nc |>
+  inner_join(
+    select(gini_endring, nc, gruppe),
+    by = "nc"
+  ) |>
+  filter(gruppe == "Økt ulikhet") |>
+  ggplot(aes(x = time, y = gini_nc,
+             colour = nc_name, group = nc_name)) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    x = "År",
+    y = "Gini-koeffisient",
+    colour = "Land"
+  )
+```
+
+## Oppgave 8.4: Regional ulikhet i Irland
+
+### i. Utviklingen i Gini-koeffisienten
+
+```{r}
+#| label: plot-gini-irland
+#| fig-cap: "Utviklingen i regional ulikhet i Irlands NUTS2-regioner."
+
+gini_n2 |>
+  filter(nc == "IE") |>
+  ggplot(aes(x = time, y = gini_n2,
+             colour = n2, group = n2)) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    x = "År",
+    y = "Gini-koeffisient",
+    colour = "NUTS2-region"
+  )
+```
+
+### ii. Kommentar til utviklingen
+
+Figuren over viser at det er en økning i regional ulikhet i alle de tre NUTS2-regionene i Irland fra 2000-2024. Økninhen er særlig stor i IE05, hvor Gini-koeffisienten stiger betydelig fra 2014 til 2018. 
+En viktig forklaring på Irlands sterke BNP-vekst er etableringen av multinasjonale selskaper, blant annet som følge av gunstige skattemessige vilkår. I 2015 ble det rapportert en BNP-vekst på 26,3% som i stor grad skyltes overføringer av immaterielle eiendeler til Irland [@oecd2016ireland]. 
+Dersom denne verdiskapningen konsentreres i enkelte NUTS3-regioner, kan det bidra til økt regional uøikhet. Økningen i BNP og Gini-koeffisienten innebærer imedlertidig ikke nødvendigvis en tilsvarende økning i inntekten eller levestandarden til befolkningen. Figuren alene kan heller ikke fastslå kausalitet. 
+
+# Oppgave 9: Fordeling av verdiskaping mellom regioner
+
+## Oppgave 9.1: Spania
+
+Spania har i 2024 en Gini-koeffisient på
+`r gini_nc |> filter(nc == "ES", time == 2024) |> pull(gini_nc) |> round(3)`.
+Dette indikerer en relativt jevn fordeling av BNP per
+innbygger mellom NUTS3-regionene sammenlignet med
+flere av de andre landene i utvalget.
+
+## Oppgave 9.2: Regional ulikhet i Spania
+
+### Utviklingen på NUTS2-nivå
+
+```{r}
+#| label: plot-gini-spania-nuts2
+#| fig-width: 10
+#| fig-height: 6
+#| fig-cap: "Utviklingen i Gini-koeffisienten for NUTS2-regionene i Spania."
+
+gini_n2 |>
+  filter(nc == "ES") |>
+  ggplot(aes(x = time, y = gini_n2,
+             colour = n2, group = n2)) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    x = "År",
+    y = "Gini-koeffisient",
+    colour = "NUTS2"
+  ) +
+  theme(legend.position = "bottom") +
+  guides(colour = guide_legend(ncol = 5))
+```
+
+### i. Utviklingen på NUTS1-nivå
+
+```{r}
+#| label: plot-gini-spania-nuts1
+#| fig-cap: "Utviklingen i Gini-koeffisienten for NUTS1-regionene i Spania."
+
+gini_n1 |>
+  filter(nc == "ES") |>
+  ggplot(aes(x = time, y = gini_n1,
+             colour = n1, group = n1)) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    x = "År",
+    y = "Gini-koeffisient",
+    colour = "NUTS1"
+  ) +
+  theme(legend.position = "bottom")
+```
+
+### ii. Kjennetegn ved regionene med økt utjevning
+
+Fem av de seks NUTS1-regionene med beregnet Gini-koeffisient har hatt redusert regional ulikhet mellom 2000-2024. Den største utjevningen finner vi på Kanariøyene (ES7), etterfulgt av Sør-Spania (ES6) og Nordvest-Spania (ES1). 
+
+Flere av regionene med redusert ulikhet ligger utenfor
+de største økonomiske sentrene i Spania. Resultatene
+viser imidlertid ikke et entydig geografisk mønster,
+ettersom både sentrale og perifere regioner har hatt
+utjevning.
+
+Øst-Spania (ES5) skiller seg ut ved å være den eneste
+regionen med økt ulikhet. Dette kan skyldes ulik
+økonomisk utvikling mellom regionens delområder,
+men det kreves ytterligere analyser for å fastslå
+årsakene.
+
+## Oppgave 9.3: Tyskland
+
+Tyskland har i 2024 en Gini-koeffisient på
+`r gini_nc |> filter(nc == "DE", time == 2024) |> pull(gini_nc) |> round(3)`.
+Dette indikerer større regionale forskjeller i BNP
+per innbygger enn i Spania.
+
+## Oppgave 9.4: Regional ulikhet i Tyskland
+
+### i. Utviklingen på NUTS2-nivå
+
+```{r}
+#| label: plot-gini-tyskland-nuts2
+#| fig-cap: "Utviklingen i Gini-koeffisienten for NUTS2-regionene i Tyskland."
+
+gini_n2 |>
+  filter(nc == "DE") |>
+  ggplot(aes(x = time, y = gini_n2,
+             group = n2)) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    x = "År",
+    y = "Gini-koeffisient"
+  )
+```
+
+### ii. Utviklingen i Tyskland
+
+Figuren viser betydelig variasjon i regional ulikhet
+mellom NUTS2-regionene i Tyskland. De fleste regionene
+har en Gini-koeffisient mellom 0,1 og 0,3, og flere
+har hatt en relativt stabil utvikling gjennom perioden.
+
+Enkelte regioner skiller seg ut med større ulikhet,
+særlig Braunschweig (DE91), som i 2024 har en
+Gini-koeffisient på 0,426. Det er derfor ikke et
+entydig mønster av regional utjevning i Tyskland.
+
+### iii. Geografisk plassering
+
+Ved hjelp av Eurostats NUTS-kart [@eurostatnuts2024]
+finner vi at regionene med størst ulikhet hovedsakelig
+er lokalisert i sentrale, sørlige og vestlige deler
+av Tyskland.
+
+Flere av disse regionene inneholder store økonomiske
+sentre, eksempelvis München i Oberbayern og Frankfurt
+i Darmstadt. Konsentrasjon av økonomisk aktivitet
+i større byområder kan bidra til forskjeller i BNP
+per innbygger mellom NUTS3-regionene, men dette
+må undersøkes nærmere for å fastslå årsakene.
+
+## Oppgave 9.5: Regional ulikhet på NUTS1-nivå i Tyskland
+
+Vi undersøker om vi finner et tilsvarende mønster
+når vi analyserer de større NUTS1-regionene.
+
+```{r}
+#| label: plot-gini-tyskland-nuts1
+#| fig-width: 10
+#| fig-height: 7
+#| fig-cap: "Utviklingen i Gini-koeffisienten for NUTS1-regionene i Tyskland."
+
+gini_n1 |>
+  filter(nc == "DE") |>
+  ggplot(aes(x = time, y = gini_n1,
+             colour = n1, group = n1)) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    x = "År",
+    y = "Gini-koeffisient",
+    colour = "NUTS1"
+  )
+```
+
+```{r}
+#| label: tbl-gini-tyskland-nuts1
+#| tbl-cap: "Gini-koeffisient for NUTS1-regionene i Tyskland i 2024."
+
+eu_data_nested |>
+  filter(nc == "DE") |>
+  unnest(NUTS1_data) |>
+  filter(time == 2024) |>
+  select(n1, gini_n1, num_reg_n1) |>
+  arrange(desc(gini_n1)) |>
+  flextable() |>
+  colformat_double(j = "gini_n1", digits = 4, na_str = "") |>
+  autofit()
+```
+På NUTS-1 nivå finner vi også betydelig variasjon i regional ulikhet, men flere av regionene viser en tendens til en uthevning over perioden. Dette gjelder blant annet Hessen og Bayern, selv om de fortsatt har de høyeste Gini-koeffisientene i 2024. 
+Sammenlignet med NUTS2-nivåene observerer vi mindre ekstreme Gini-verdier. Resultatene viser at den geografiske inndelingen har betydning for hvordan regional ulikhet fremstår. De større NUTS1-regionene omfatter flere NUTS3-regioner, og ulikheten beregnes dermed for ulike geografiske områder. 
+
+# Oppgave 10: Frankrike
+
+Frankrike har i 2024 en Gini-koeffisient på
+`r gini_nc |> filter(nc == "FR", time == 2024) |> pull(gini_nc) |> round(3)`.
+Dette viser graden av ulikhet i BNP per innbygger
+mellom landets NUTS3-regioner.
+
+## Oppgave 10.1: Utviklingen på NUTS1-nivå
+
+```{r}
+#| label: plot-gini-frankrike-nuts1
+#| fig-width: 10
+#| fig-height: 7
+#| fig-cap: "Utviklingen i Gini-koeffisienten for NUTS1-regionene i Frankrike."
+
+gini_n1 |>
+  filter(nc == "FR") |>
+  ggplot(aes(x = time, y = gini_n1,
+             colour = n1, group = n1)) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    x = "År",
+    y = "Gini-koeffisient",
+    colour = "NUTS1"
+  )
+```
+
+## Oppgave 10.2: NUTS1-regionene med størst ulikhet
+
+### i. De seks høyeste Gini-koeffisientene i 2024
+
+```{r}
+#| label: tbl-gini-frankrike-topp6
+#| tbl-cap: "De seks NUTS1-regionene i Frankrike med høyest Gini-koeffisient i 2024."
+
+gini_n1 |>
+  filter(nc == "FR", time == 2024,
+         !is.na(gini_n1)) |>
+  select(n1, gini_n1) |>
+  arrange(desc(gini_n1)) |>
+  head(6) |>
+  flextable() |>
+  colformat_double(j = "gini_n1", digits = 4) |>
+  autofit()
+```
+
+### ii. Regionen med høyest Gini-koeffisient
+
+Île-de-France (FR1) har klart høyest Gini-koeffisient
+med en verdi på 0,3114 i 2024. Dette er mer enn
+dobbelt så høyt som regionen med nest høyest
+Gini-koeffisient (FRK), som har en verdi på 0,1460.
+
+Île-de-France ligger i den nordlige, sentrale delen
+av Frankrike og omfatter hovedstaden Paris og de
+omkringliggende områdene.
+
+## Oppgave 10.3: Verdiskaping i Île-de-France
+
+```{r}
+#| label: plot-bnp-fr1-nuts3
+#| fig-cap: "Utviklingen i BNP per innbygger for NUTS3-regionene i Île-de-France."
+
+eu_data |>
+  filter(n1 == "FR1") |>
+  ggplot(aes(x = time, y = gdp_pc_n3,
+             colour = n3, group = n3)) +
+  geom_line(na.rm = TRUE) +
+  labs(
+    x = "År",
+    y = "BNP per innbygger (PPS)",
+    colour = "NUTS3"
+  )
+```
+
+```{r}
+#| label: tbl-bnp-fr1-nuts3
+#| tbl-cap: "BNP per innbygger i Île-de-France i 2024."
+
+eu_data |>
+  filter(n1 == "FR1", time == 2024) |>
+  select(n3, gdp_pc_n3) |>
+  arrange(desc(gdp_pc_n3)) |>
+  flextable() |>
+  colformat_double(j = "gdp_pc_n3", digits = 0) |>
+  autofit()
+```
+
+## Oppgave 10.4: Forklaring på høy regional ulikhet
+
+Resultatene viser at Paris (FR101) og Hauts-de-Seine
+(FR105) skiller seg betydelig ut fra de øvrige
+NUTS3-regionene i Île-de-France. I 2024 har disse
+regionene et BNP per innbygger på henholdsvis
+123 138 og 110 214 PPS, mens de øvrige regionene
+ligger mellom omtrent 34 000 og 45 000 PPS.
+
+En mulig forklaring på den høye Gini-koeffisienten
+er konsentrasjonen av økonomisk aktivitet,
+arbeidsplasser og næringsliv i og rundt Paris.
+Figuren viser også at forskjellene i BNP per
+innbygger har økt i absolutte størrelser over tid.
+
+BNP per innbygger måler imidlertid verdiskaping
+og ikke nødvendigvis inntekten til innbyggerne.
+Pendling mellom regionene kan derfor også påvirke
+forskjellene vi observerer.
+
+
+
+
+
+# Bruk av KI
+
+Link: https://chatgpt.com/share/6b23b8dc-3988-83ed-a3f2-6eb66c224f01 
+
 # Referanser
+
+@misc{oecd2016ireland,
+  author = {{OECD}},
+  year = {2016},
+  title = {Irish GDP up by 26.3\% in 2015?},
+  url = {https://www.oecd.org/en/data/insights/data-explainers/2016/10/irish-gdp-up-by-26-per-cent-in-2015.html}
+} 
+
+@misc{eurostatnuts2024,
+  author = {{Eurostat}},
+  year = {2024},
+  title = {NUTS 2024 maps},
+  url = {https://ec.europa.eu/eurostat/web/nuts/maps}
+}
 
 ::: {#refs}
 :::
