@@ -1458,6 +1458,101 @@ Pendling mellom regionene kan derfor også påvirke
 forskjellene vi observerer.
 
 
+## oppgave 11 enkle modeller.
+
+#gdp data
+```{r}
+
+
+
+gdp <- get_eurostat_data(
+  id = "nama_10r_3gdp",
+  filters = list(
+    nuts_level = "3",
+    unit = "MIO_PPS_EU27_2020"
+  ),
+  exact_match = FALSE,
+  date_filter = 2000:2024,
+  stringsAsFactors = FALSE
+) |>
+  mutate(gdp_n3 = 1000000 * values) |>
+  select(geo, time, gdp_n3) |>
+  filter(str_length(geo) == 5)
+```
+
+#befolkningsdata
+```{r}
+
+
+
+pop <- get_eurostat_data(
+  id = "demo_r_pjanaggr3",
+  filters = list(
+    freq = "A",
+    unit = "THS",
+    sex = "T",
+    age = "TOTAL",
+    nuts_level = "3"
+  ),
+  exact_match = FALSE,
+  date_filter = 2000:2024,
+  stringsAsFactors = FALSE
+) |>
+  mutate(pop_n3 = 1000 * values) |>
+  select(geo, time, pop_n3) |>
+  filter(str_length(geo) == 5)
+
+```
+
+#datasett
+```{r}
+
+
+
+eu_data <- gdp |>
+  left_join(pop, by = c("geo", "time")) |>
+  filter(
+    !str_sub(geo, 3, 4) == "ZZ",
+    !str_sub(geo, 1, 2) %in% c("CH", "NO", "NL", "PT", "ME"),
+    geo != "FRY50",
+    time > 1999,
+    time < 2025
+  ) |>
+  mutate(
+    n3 = geo,
+    n2 = str_sub(geo, 1, 4),
+    n1 = str_sub(geo, 1, 3),
+    nc = str_sub(geo, 1, 2),
+    gdp_pc_n3 = gdp_n3 / pop_n3
+  )
+
+```
+
+
+#Gini-koeffisient på nuts2nivå
+```{r}
+gini_n2 <- eu_data |>
+  group_by(n2, time, n1, nc) |>
+  summarise(
+    gini_n2 = DescTools::Gini(
+      gdp_pc_n3,
+      weights = pop_n3,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+```
+
+
+
+
+
+
+
+
+
+
+
 
 
 
