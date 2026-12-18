@@ -1543,12 +1543,65 @@ gini_n2 <- eu_data |>
   )
 ```
 
+#datasett for endringer i bnp fra ett år til ett annet
+```{r}
 
 
 
+n3_data <- eu_data |>
+  select(nc, n2, n3, time, gdp_pc_n3) |>
+  arrange(nc, n2, n3, time) |>
+  group_by(nc, n2, n3) |>
+  mutate(
+    diff_gdp_per_capita = 100 * (gdp_pc_n3 - lag(gdp_pc_n3))
+  ) |>
+  ungroup()
+
+n2_data <- gini_n2 |>
+  select(nc, n2, time, gini_n2) |>
+  arrange(nc, n2, time) |>
+  group_by(nc, n2) |>
+  mutate(
+    diff_gini_nuts2 = 100 * (gini_n2 - lag(gini_n2))
+  ) |>
+  ungroup()
+
+NUTS2_diff <- n3_data |>
+  left_join(
+    n2_data,
+    by = c("nc", "n2", "time")
+  ) |>
+  filter(
+    !is.na(diff_gdp_per_capita),
+    !is.na(diff_gini_nuts2),
+    is.finite(diff_gdp_per_capita),
+    is.finite(diff_gini_nuts2)
+  ) |>
+  group_by(nc, n2) |>
+  nest(.key = "NUTS2_diff")
+
+```
+
+
+#map og regresjonsmodeller  
+```{r}
 
 
 
+NUTS2_diff <- NUTS2_diff |>
+  mutate(
+    modell = map(
+      NUTS2_diff,
+      function(a_df) {
+        lm(
+          diff_gini_nuts2 ~ diff_gdp_per_capita,
+          data = a_df
+        )
+      }
+    )
+  )
+
+```
 
 
 
