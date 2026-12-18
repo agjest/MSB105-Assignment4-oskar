@@ -1604,12 +1604,156 @@ NUTS2_diff <- NUTS2_diff |>
 ```
 
 
+#hente koeffisienter
+
+```{r}
+
+mod_coeff <- NUTS2_diff |>
+  mutate(
+    mod_coeff = map(modell, broom::tidy)
+  ) |>
+  unnest(mod_coeff)
+
+mod_coeff
 
 
 
+```
+
+
+#Modelloppsummering ved bruk av glance
+```{r}
+NUTS2_diff <- NUTS2_diff |>
+  mutate(
+    mod_sum = map(modell, glance)
+  )
+
+mod_sum <- NUTS2_diff |>
+  select(nc, n2, mod_sum) |>
+  unnest(mod_sum)
+
+mod_sum
+
+
+
+```
+
+#finner r^2 , R squared
+```{r}
+mod_sum |>
+  arrange(desc(r.squared)) |>
+  select(nc, n2, r.squared) |>
+  slice_head(n = 1)
+
+mod_sum |>
+  arrange(r.squared) |>
+  select(nc, n2, r.squared) |>
+  slice_head(n = 1)
+```
+
+#hvilken region har høyest koeffisient
+
+```{r}
+mod_coeff |>
+  filter(term == "diff_gdp_per_capita") |>
+  arrange(desc(estimate)) |>
+  select(nc, n2, estimate) |>
+  slice_head(n = 1)
+```
+
+#Hvor mange som er signifikante på 5% signifikansnivå
+
+```{r}
+mod_coeff |>
+  filter(
+    term == "diff_gdp_per_capita",
+    p.value < 0.05
+  ) |>
+  summarise(
+    antall_signifikante = n()
+  )
+```
+
+#Density plot
+```{r}
+ggplot(
+  mod_coeff |>
+    filter(term == "diff_gdp_per_capita"),
+  aes(x = estimate)
+) +
+  geom_density() +
+  geom_vline(
+    xintercept = mean(
+      mod_coeff$estimate[
+        mod_coeff$term == "diff_gdp_per_capita"
+      ],
+      na.rm = TRUE
+    ),
+    color = "red",
+    linetype = "dashed"
+  ) +
+  labs(
+    title = "Density plot",
+    x = "Koeffisient for diff_gdp_per_capita",
+    y = "Tetthet"
+  ) +
+  theme_minimal()
+```
+
+#positive koeffisenter
+```{r}
+
+mod_coeff |>
+  filter(
+    term == "diff_gdp_per_capita",
+    estimate > 0
+  ) |>
+  summarise(
+    antall_positive = n()
+  )
+```
+
+
+#Gjennomsnitt og median
+
+```{r}
+mod_coeff |>
+  filter(term == "diff_gdp_per_capita") |>
+  summarise(
+    mean = mean(estimate, na.rm = TRUE),
+    median = median(estimate, na.rm = TRUE)
+  )
+
+
+```
+
+#T-test 
+
+
+```{r}
+coeff_values <- mod_coeff |>
+  filter(term == "diff_gdp_per_capita") |>
+  pull(estimate)
+
+t.test(
+  coeff_values,
+  mu = 0,
+  alternative = "greater"
+)
+```
+#oppsummering av oppgave 11 og deleoppgavene
+//kjørt koden for å se at ting fungerer.
+
+
+Analysen undersøker sammenhengen mellom endringer i BNP per innbygger og økonomisk ulikhet i europeiske NUTS2-regioner. Resultatene viser at sammenhengen varierer mellom regionene. Av 218 regioner hadde 119 en positiv koeffisient, mens 84 regioner hadde en statistisk signifikant koeffisient på 5 %-nivå.
+Tetthetsplottet viser at koeffisientene er fordelt rundt null, selv om det er variasjon mellom regionene. Gjennomsnittet av koeffisientene er omtrent 0,000169.
+T-testen gir en p-verdi på 0,2197. Dette er høyere enn 0,05, og vi kan derfor ikke forkaste nullhypotesen.
+Samlet viser analysen til reigjoanle forskjeller mellom bnp utvikling og ulivkhet, men resultatene i seg selv synes jeg at gir dårlig grunnlag for å konkluderere med at økt bnp per kapita generelt fører til ulikhet i euorpeiske reginoer.
 
 
 # Bruk av KI
+KI-verktøy er benyttet som støtte i arbeidet med dataanalyse og programmering i RStudio. KI har blant annet blitt brukt til å forklare kode, foreslå løsninger og feilsøke.
+
 
 Link: https://chatgpt.com/share/6b23b8dc-3988-83ed-a3f2-6eb66c224f01 
 
