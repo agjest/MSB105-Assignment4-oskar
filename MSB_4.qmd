@@ -1755,7 +1755,10 @@ Samlet viser analysen til reigjoanle forskjeller mellom bnp utvikling og ulivkhe
 KI-verktøy er benyttet som støtte i arbeidet med dataanalyse og programmering i RStudio. KI har blant annet blitt brukt til å forklare kode, foreslå løsninger og feilsøke.
 
 
-Link: https://chatgpt.com/share/6b23b8dc-3988-83ed-a3f2-6eb66c224f01 
+Link: https://chatgpt.com/share/6b23b8dc-3988-83ed-a3f2-6eb66c224f01
+https://chatgpt.com/c/6b2515bf-b390-83eb-a353-47b914e62c3c
+https://chatgpt.com/share/6b251b3e-c23c-83ed-98cd-c905f2a7a0ed
+
 
 # Referanser
 
